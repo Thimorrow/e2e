@@ -301,14 +301,7 @@ function directFilter(expression: LocatorExpression): AllCandidateFilter | undef
             add({
               kind: 'role',
               role: part.query.value.value,
-              ...(part.query.name === undefined
-                ? {}
-                : {
-                    name:
-                      part.query.name.kind === 'regexp'
-                        ? { kind: 'regexp', source: part.query.name.source, flags: part.query.name.flags }
-                        : { kind: 'string', value: part.query.name.value, exact: part.query.name.exact },
-                  }),
+              ...(part.query.name === undefined ? {} : { name: roleNamePattern(part.query.name) }),
               ...(part.query.level === undefined ? {} : { level: part.query.level }),
             });
             return true;
@@ -458,26 +451,27 @@ function normalizeWebRoleName(raw: string): string {
   return raw.replace(/[\u200b\u00ad]/g, '').trim().replace(/\s+/g, ' ');
 }
 
-function compileWebRoleNameMatcher(pattern: TextPattern): (raw: string) => boolean {
-  if (pattern.kind === 'regexp') {
-    const re = new RegExp(pattern.source, pattern.flags);
-    return (raw) => {
-      re.lastIndex = 0;
-      return re.test(normalizeWebRoleName(raw));
-    };
-  }
+function roleNamePattern(pattern: TextPattern) {
+  if (pattern.kind === 'regexp') return { source: pattern.source, flags: pattern.flags, uppercase: false };
   const gap = '[\\s\\p{Co}]';
   const query = pattern.exact ? pattern.value : pattern.value.toUpperCase();
   const body = normalizeWebRoleName(query)
     .split(' ')
     .map((word) => word.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'))
     .join(`${gap}+`);
-  if (!pattern.exact) {
-    const re = new RegExp(body, 'u');
-    return (raw) => re.test(normalizeWebRoleName(raw).toUpperCase());
-  }
-  const re = new RegExp(body === '' ? `^${gap}*$` : `^${gap}*${body}${gap}*$`, 'u');
-  return (raw) => re.test(normalizeWebRoleName(raw));
+  if (!pattern.exact) return { source: body, flags: 'u', uppercase: true };
+  const source = body === '' ? `^${gap}*$` : `^${gap}*${body}${gap}*$`;
+  return { source, flags: 'u', uppercase: false };
+}
+
+function compileWebRoleNameMatcher(pattern: TextPattern): (raw: string) => boolean {
+  const { source, flags, uppercase } = roleNamePattern(pattern);
+  const re = new RegExp(source, flags);
+  return (raw) => {
+    const normalized = normalizeWebRoleName(raw);
+    re.lastIndex = 0;
+    return re.test(uppercase ? normalized.toUpperCase() : normalized);
+  };
 }
 
 function scopeSelectors(scope: LocatorExpression | undefined): readonly string[] | undefined {

@@ -1768,7 +1768,7 @@ carrying a copy.
 
 | Export | Returns |
 | --- | --- |
-| [`matchesText`, `toTextPattern`, `describePattern`](#text-patterns) | `boolean`, `TextPattern`, `string` |
+| [`matchesText`, `compileTextMatcher`, `toTextPattern`, `describePattern`](#text-patterns) | `boolean`, `(actual: string) => boolean`, `TextPattern`, `string` |
 | [`resolveExpression`](#resolveexpression) | `SemanticNode[]` |
 | [`urlMatches`](#urlmatches) | `boolean` |
 | [`normalizeBaseUrl`, `resolveNavigationUrl`](#resolvenavigationurl) | `NormalizedBaseUrl`, `{ url }` |
@@ -1788,17 +1788,20 @@ carrying a copy.
 
 #### Text patterns
 
-`TextPattern` matching for `locate` and text matchers.
+Use `matchesText` for one value. To check many values against the same
+pattern, call `compileTextMatcher` once and reuse the returned predicate.
 
 ```ts
 export function toTextPattern(match: TextMatch, options?: { exact?: boolean }): TextPattern;
 export function matchesText(actual: string, pattern: TextPattern): boolean;
+export function compileTextMatcher(pattern: TextPattern): (actual: string) => boolean;
 export function describePattern(pattern: TextPattern): string;
 ```
 
 ```ts
 const pattern = toTextPattern(/total/i);
 matchesText('Order total', pattern); // true
+const totals = ['Tax', 'Order total'].filter(compileTextMatcher(pattern));
 describePattern(pattern); // '/total/i'
 ```
 

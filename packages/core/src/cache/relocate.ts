@@ -21,10 +21,6 @@ interface DescribedNode {
   readonly descriptor: TraceTargetDescriptor;
 }
 
-const IDENTITY_FIELDS: readonly DescriptorField[] = ['role', 'name', 'testId', 'placeholder', 'inputPurpose'];
-
-const IDENTITY_FIELDS_WITH_TEXT: readonly DescriptorField[] = [...IDENTITY_FIELDS, 'text'];
-
 function isAnonymous(descriptor: TraceTargetDescriptor): boolean {
   return (
     descriptor.testId === undefined &&
@@ -97,19 +93,19 @@ export function fieldsEqual(
   return fields.every((field) => recorded[field] === undefined || candidate[field] === recorded[field]);
 }
 
-function matchesIdentityEqual(recorded: TraceTargetDescriptor, view: TraceTargetDescriptor, checkText: boolean): boolean {
-  if (recorded.role !== undefined && view.role !== recorded.role) return false;
-  if (recorded.name !== undefined && view.name !== recorded.name) return false;
-  if (recorded.testId !== undefined && view.testId !== recorded.testId) return false;
-  if (recorded.placeholder !== undefined && view.placeholder !== recorded.placeholder) return false;
-  if (recorded.inputPurpose !== undefined && view.inputPurpose !== recorded.inputPurpose) return false;
-  return !checkText || recorded.text === undefined || view.text === recorded.text;
+function matchesField(expected: string | undefined, actual: string | undefined, exact: boolean): boolean {
+  return expected === actual || (!exact && expected === undefined);
 }
 
-function matchesIdentityExact(recorded: TraceTargetDescriptor, view: TraceTargetDescriptor, checkText: boolean): boolean {
-  if (view.role !== recorded.role || view.name !== recorded.name || view.testId !== recorded.testId) return false;
-  if (view.placeholder !== recorded.placeholder || view.inputPurpose !== recorded.inputPurpose) return false;
-  return !checkText || view.text === recorded.text;
+function matchesIdentityEqual(recorded: TraceTargetDescriptor, view: TraceTargetDescriptor, checkText: boolean, exact = false): boolean {
+  return (
+    matchesField(recorded.role, view.role, exact) &&
+    matchesField(recorded.name, view.name, exact) &&
+    matchesField(recorded.testId, view.testId, exact) &&
+    matchesField(recorded.placeholder, view.placeholder, exact) &&
+    matchesField(recorded.inputPurpose, view.inputPurpose, exact) &&
+    (!checkText || matchesField(recorded.text, view.text, exact))
+  );
 }
 
 const projections = new WeakMap<ReadonlyMap<string, RedactedNode>, readonly DescribedNode[]>();
@@ -299,7 +295,6 @@ function tierMatches(tier: DescriptorTier, nodes: ReadonlyMap<string, RedactedNo
   }
   const anonymous = isAnonymous(recorded);
   const byId = isIdTarget(recorded);
-  const fields = recorded.testId === undefined && recorded.name === undefined ? IDENTITY_FIELDS_WITH_TEXT : IDENTITY_FIELDS;
   const scope = recorded.withinTestId;
   let parent: string | undefined;
   if (scope !== undefined) {
@@ -317,16 +312,15 @@ function tierMatches(tier: DescriptorTier, nodes: ReadonlyMap<string, RedactedNo
   const shapeTier = tier.kind === 'shape';
   const recTestId = recorded.testId;
   const checkText = recorded.testId === undefined && recorded.name === undefined;
-  const matchedNodes: DescribedNode[] = [];
+  const ids: string[] = [];
+  let first: TraceTargetDescriptor | undefined;
   for (let i = 0; i < candidates.length; i += 1) {
     const candidate = candidates[i]!;
     const view = shapeTier ? tierView(tier, candidate.descriptor) : candidate.descriptor;
     if (view === undefined) continue;
     if (byId) {
       if (recTestId !== view.testId) continue;
-    } else if (anonymous) {
-      if (!matchesIdentityExact(recorded, view, checkText)) continue;
-    } else if (!matchesIdentityEqual(recorded, view, checkText)) {
+    } else if (!matchesIdentityEqual(recorded, view, checkText, anonymous)) {
       continue;
     }
     if (parent !== undefined) {
@@ -339,11 +333,10 @@ function tierMatches(tier: DescriptorTier, nodes: ReadonlyMap<string, RedactedNo
       parents ??= parentsOf(nodes);
       if (containerKey(candidate.id, nodes, parents) !== within) continue;
     }
-    matchedNodes.push(candidate);
+    first ??= candidate.descriptor;
+    ids.push(candidate.id);
   }
-  if (byId && matchedNodes.length === 1 && !fieldsEqual(recorded, matchedNodes[0]!.descriptor, fields)) return [];
-  const ids: string[] = [];
-  for (let i = 0; i < matchedNodes.length; i += 1) ids.push(matchedNodes[i]!.id);
+  if (byId && ids.length === 1 && !matchesIdentityEqual(recorded, first!, checkText)) return [];
   return ids;
 }
 

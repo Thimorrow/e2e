@@ -56,26 +56,12 @@ function replaceSpans(text: string, entries: readonly (readonly [string, string]
 }
 
 function replaceMultiPass(text: string, entries: readonly (readonly [string, string])[]): string {
-  let pieces: string[] | undefined;
-  for (let e = 0; e < entries.length; e += 1) {
-    const [form, marker] = entries[e]!;
-    if (!text.includes(form)) continue;
-    if (pieces === undefined) {
-      pieces = [];
-      let at = 0;
-      let hit = text.indexOf(form, at);
-      while (hit !== -1) {
-        pieces.push(text.slice(at, hit), marker);
-        at = hit + form.length;
-        hit = text.indexOf(form, at);
-      }
-      pieces.push(text.slice(at));
-      continue;
-    }
+  let pieces = [text];
+  for (const [form, marker] of entries) {
     const next: string[] = [];
     for (let index = 0; index < pieces.length; index += 1) {
       const piece = pieces[index]!;
-      if (index % 2 === 1 || !piece.includes(form)) {
+      if (index % 2 === 1) {
         next.push(piece);
         continue;
       }
@@ -90,7 +76,7 @@ function replaceMultiPass(text: string, entries: readonly (readonly [string, str
     }
     pieces = next;
   }
-  return pieces === undefined ? text : pieces.join('');
+  return pieces.join('');
 }
 
 interface SecretGroup {
@@ -139,27 +125,16 @@ export function createRedactor(secrets: Iterable<readonly [string, string]>): (t
       }
     }
     if (matched === undefined) return text;
-    const hasMarker = text.includes('<secret:');
-    if (matched.length === 1 && !hasMarker) {
+    if (matched.length > 1) matched.sort(([a], [b]) => b.length - a.length);
+    if (text.includes('<secret:')) {
+      const active = sortedMarkers.filter(([marker]) => text.includes(marker));
+      if (active.length > 0) return replaceSpans(text, [...active, ...matched]);
+    }
+    if (matched.length === 1) {
       const [form, marker] = matched[0]!;
       return text.replaceAll(form, () => marker);
     }
-    if (matched.length > 1) matched.sort(([a], [b]) => b.length - a.length);
-    if (!hasMarker) return replaceSpans(text, matched);
-    const active: (readonly [string, string])[] = [];
-    for (let m = 0; m < sortedMarkers.length; m += 1) {
-      const entry = sortedMarkers[m]!;
-      if (text.includes(entry[0])) active.push(entry);
-    }
-    if (active.length === 0) {
-      if (matched.length === 1) {
-        const [form, marker] = matched[0]!;
-        return text.replaceAll(form, () => marker);
-      }
-      return replaceSpans(text, matched);
-    }
-    for (let i = 0; i < matched.length; i += 1) active.push(matched[i]!);
-    return replaceSpans(text, active);
+    return replaceSpans(text, matched);
   };
 }
 

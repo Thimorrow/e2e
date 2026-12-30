@@ -7,6 +7,8 @@ import { contains, type Point, type Rect, type ScrollBox } from './support.ts';
 export type RawNode = Readonly<Partial<SnapshotNode>>;
 
 export interface ProjectedNode {
+  readonly pos: number;
+  readonly subtreeEnd: number;
   readonly id: string;
   readonly ref: string;
   readonly kind: string;
@@ -110,25 +112,20 @@ const CHECKED_VALUES = new Set(['1', 'on', 'true', 'checked', 'selected']);
 const UNCHECKED_VALUES = new Set(['0', 'off', 'false', 'unchecked']);
 const KEYBOARD_KINDS: ReadonlySet<string> = new Set(['keyboard', 'key']);
 
-function isKeyboardBody(node: RawNode): boolean {
-  return KEYBOARD_KINDS.has(kindOf(node)) || node.role === '_UIRemoteKeyboardPlaceholderView';
+function isKeyboardBody(node: RawNode, kind = kindOf(node)): boolean {
+  return KEYBOARD_KINDS.has(kind) || node.role === '_UIRemoteKeyboardPlaceholderView';
 }
 
-function isKeyboardSurface(node: RawNode): boolean {
-  return isKeyboardBody(node) || isDockButton(node);
+function isKeyboardSurface(node: RawNode, kind = kindOf(node)): boolean {
+  return isKeyboardBody(node, kind) || isDockButton(node);
+}
+
+function belongsToKeyboard(node: RawNode, kind: string): boolean {
+  return node.keyboardOwned === true || node.role === 'UIRemoteKeyboardWindow' || node.identifier === 'SystemInputAssistantView' || isKeyboardSurface(node, kind);
 }
 
 function isDockButton(node: RawNode): boolean {
   return node.role === 'UIKeyboardDockItemButton';
-}
-
-function isKeyboardElementKind(node: RawNode, kind: string): boolean {
-  return (
-    KEYBOARD_KINDS.has(kind) ||
-    node.role === '_UIRemoteKeyboardPlaceholderView' ||
-    isDockButton(node) ||
-    node.identifier === 'SystemInputAssistantView'
-  );
 }
 
 export function keyboardOnScreen(nodes: readonly RawNode[], viewport: ViewportSize | undefined, part: 'any' | 'body' = 'any'): boolean {
@@ -357,14 +354,19 @@ function roleOf(kind: string, android: boolean, parentKind: string | undefined):
   return ROLE_MAP[kind] ?? kind;
 }
 
-function isMenuTrigger(source: RawNode, parent: ProjectedNode | undefined): boolean {
-  return parent?.kind === 'pop-up-button' && !isAndroidClass(source.type) && kindOf(source) === 'button'
-    && rawName(source) === undefined && nonEmpty(source.identifier) === undefined;
+function isMenuTrigger(source: RawNode, parent: ProjectedNode | undefined, kind: string, android = isAndroidClass(source.type)): boolean {
+  if (parent?.kind !== 'pop-up-button' || android || kind !== 'button') return false;
+  return rawName(source) === undefined && nonEmpty(source.identifier) === undefined;
 }
 
 export function menuTriggerOf(entry: ProjectedNode, index: readonly ProjectedNode[]): ProjectedNode | undefined {
   if (entry.kind !== 'pop-up-button') return undefined;
-  return index.find((candidate) => candidate.parent === entry && candidate.ref !== '' && isMenuTrigger(candidate.raw, entry));
+  for (let pos = entry.pos + 1; pos < entry.subtreeEnd;) {
+    const child = index[pos]!;
+    if (child.ref !== '' && isMenuTrigger(child.raw, entry, child.kind)) return child;
+    pos = child.subtreeEnd;
+  }
+  return undefined;
 }
 
 function containerKind(parent: ProjectedNode | undefined): string | undefined {
@@ -412,12 +414,12 @@ function foldedPlaceholder(
   source: RawNode,
   kids: readonly number[],
   raw: readonly RawNode[],
-  children: ReadonlyMap<number, readonly number[]>,
+  children: readonly (readonly number[])[],
 ): { label: string; placeholder: string; child: number } | undefined {
   if (kids.length !== 1) return undefined;
   const child = kids[0] as number;
   const text = raw[child] as RawNode;
-  if (children.has(child)) return undefined;
+  if (children[child] !== undefined) return undefined;
   const placeholder = nonEmpty(text.label);
   const label = source.label;
   if (kindOf(text) !== 'static-text' || placeholder === undefined || label === undefined) return undefined;
@@ -567,11 +569,6 @@ function buildStates(
   return states;
 }
 
-function isPopUpMenuTrigger(source: RawNode, parent: ProjectedNode | undefined, android: boolean, kind: string): boolean {
-  if (parent?.kind !== 'pop-up-button' || android || kind !== 'button') return false;
-  return rawName(source) === undefined && nonEmpty(source.identifier) === undefined;
-}
-
 export function projectSnapshot(
   raw: readonly RawNode[],
   options: {
@@ -588,7 +585,7 @@ export function projectSnapshot(
   const parents = parentPositions(raw);
   const echoes = echoedLinks(raw, parents, kinds);
   const echoedTexts = echoes.size === 0 ? undefined : new Set(echoes.values());
-  const children = new Map<number, number[]>();
+  const children: number[][] = [];
   const roots: number[] = [];
   for (let position = 0; position < count; position += 1) {
     const parent = parents[position];
@@ -596,8 +593,8 @@ export function projectSnapshot(
       roots.push(position);
       continue;
     }
-    const siblings = children.get(parent);
-    if (siblings === undefined) children.set(parent, [position]);
+    const siblings = children[parent];
+    if (siblings === undefined) children[parent] = [position];
     else siblings.push(position);
   }
 
@@ -608,15 +605,10 @@ export function projectSnapshot(
     const source = raw[position] as RawNode;
     const id = options.mintId();
     const kind = kinds[position]!;
-    const onKeyboard =
-      parentOnKeyboard ||
-      keyboard?.has(position) === true ||
-      source.keyboardOwned === true ||
-      source.role === 'UIRemoteKeyboardWindow' ||
-      isKeyboardElementKind(source, kind);
+    const onKeyboard = parentOnKeyboard || keyboard?.has(position) === true || belongsToKeyboard(source, kind);
     const android = isAndroidClass(source.type);
     const spelled = android || kind !== 'other' ? undefined : reactNativeValue(source.value);
-    const typeRole = isPopUpMenuTrigger(source, parent, android, kind) ? 'group' : roleOf(kind, android, containerKind(parent));
+    const typeRole = isMenuTrigger(source, parent, kind, android) ? 'group' : roleOf(kind, android, containerKind(parent));
     const role = editableRole(spelled?.role ?? describedRole(source, echoedTexts?.has(position) === true) ?? typeRole, source.editable);
     const editable = source.editable === true || (role !== undefined && TEXT_INPUT_ROLES.has(role));
     const fieldValue = spelled === undefined ? source.value : spelled.value;
@@ -624,7 +616,7 @@ export function projectSnapshot(
     const secure = SECURE_KINDS.has(kind) || source.password === true;
     const checked = spelled?.states.checked ?? (source.checked === 'mixed' ? undefined : source.checked ?? checkedOf(role, value));
     const identifier = nonEmpty(source.identifier);
-    const kids = children.get(position);
+    const kids = children[position];
     const blank = editable && !secure && (value === undefined || value === '') && nonEmpty(source.placeholder) === undefined;
     const folded = !android && blank && kids !== undefined ? foldedPlaceholder(source, kids, raw, children) : undefined;
     const label = folded === undefined ? nonEmpty(source.label) : folded.label;
@@ -633,7 +625,9 @@ export function projectSnapshot(
     const attributes = nodeAttributes(source, android, { identifier, placeholder });
     const coverage = onKeyboard ? undefined : keyboardCoverage(source.rect, options.keyboard, android ? undefined : viewport);
     const node: MutableNode = { ref: { id, revision: '' } };
-    const entry: ProjectedNode = {
+    const entry = {
+      pos: index.length,
+      subtreeEnd: 0,
       id,
       ref: stripRef(source.ref),
       kind,
@@ -642,7 +636,7 @@ export function projectSnapshot(
       parent,
       onKeyboard,
       node,
-    };
+    } satisfies ProjectedNode;
     index.push(entry);
     let childNodes: SemanticNode[] | undefined;
     let allChildrenHidden = true;
@@ -657,6 +651,7 @@ export function projectSnapshot(
         else childNodes.push(builtChild);
       }
     }
+    entry.subtreeEnd = index.length;
     const covered = (coverage === 'node' || (android && coverage === 'centre')) && source.focused !== true && allChildrenHidden;
     const echoedText = echoes.get(position);
     const disabled = source.enabled === false || (echoedText !== undefined && (raw[echoedText] as RawNode).enabled === false);
@@ -686,7 +681,7 @@ export function projectSnapshot(
   const displayOnly = (position: number): boolean => {
     const node = raw[position] as RawNode;
     if (node.editable === true || !STATUS_ICON_KINDS.has(normalizeKind(node.type ?? ''))) return false;
-    const kids = children.get(position);
+    const kids = children[position];
     if (kids === undefined) return true;
     for (let i = 0; i < kids.length; i += 1) {
       if (!displayOnly(kids[i]!)) return false;
@@ -707,7 +702,7 @@ function keyboardSide(
   raw: readonly RawNode[],
   parents: readonly (number | undefined)[],
   roots: readonly number[],
-  children: ReadonlyMap<number, readonly number[]>,
+  children: readonly (readonly number[])[],
   band: Rect,
   kinds: readonly string[],
 ): Set<number> {
@@ -715,7 +710,7 @@ function keyboardSide(
   for (let position = 0; position < raw.length; position += 1) {
     if (kinds[position] !== 'keyboard') continue;
     const parent = parents[position];
-    const siblings = parent === undefined ? roots : children.get(parent);
+    const siblings = parent === undefined ? roots : children[parent];
     if (siblings === undefined) continue;
     for (let i = 0; i < siblings.length; i += 1) {
       const sibling = siblings[i]!;
@@ -827,10 +822,7 @@ function insideWebView(entry: ProjectedNode): boolean {
 }
 
 export function isWithin(entry: ProjectedNode, ancestor: ProjectedNode): boolean {
-  for (let current = entry.parent; current !== undefined; current = current.parent) {
-    if (current === ancestor) return true;
-  }
-  return false;
+  return entry.pos > ancestor.pos && entry.pos < ancestor.subtreeEnd;
 }
 
 export function scrollBoxOf(entry: ProjectedNode | undefined): ScrollBox | undefined {

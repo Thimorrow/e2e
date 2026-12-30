@@ -33,148 +33,54 @@ export const readSemanticsFunction = <Mode extends SemanticMode, Registry extend
     keep?: ReadonlySet<Element>;
   },
 ): SemanticResult<Mode, Registry> => {
-  const staticKey = Symbol.for('e2e.readSemantics.static');
-  let statics = Reflect.get(globalThis, staticKey) as {
-    readonly rawShadowRoot: ((this: Element) => ShadowRoot | null) | undefined;
-    readonly rawAssignedSlot: ((this: Element) => HTMLSlotElement | null) | undefined;
-    readonly rawFirstElementChild: ((this: Element) => Element | null) | undefined;
-    readonly rawNextElementSibling: ((this: Element) => Element | null) | undefined;
-    readonly rawAttributes: ((this: Element) => NamedNodeMap) | undefined;
-    readonly rawCurrentCSSZoom: ((this: Element) => unknown) | undefined;
-    readonly rawTagName: ((this: Element) => string) | undefined;
-    readonly rawLocalName: ((this: Element) => string) | undefined;
-    readonly rawNamespaceURI: ((this: Element) => string | null) | undefined;
-    readonly nodeProtoObject: object | undefined;
-    readonly rawNodeType: ((this: Node) => number) | undefined;
-    readonly rawNodeName: ((this: Node) => string) | undefined;
-    readonly rawParentElement: ((this: Node) => HTMLElement | null) | undefined;
-    readonly rawFirstChild: ((this: Node) => ChildNode | null) | undefined;
-    readonly rawNextSibling: ((this: Node) => ChildNode | null) | undefined;
-    readonly rawChildNodes: ((this: Node) => NodeListOf<ChildNode>) | undefined;
-    readonly rawTextContent: ((this: Node) => string | null) | undefined;
-    readonly rawOwnerDocument: ((this: Node) => Document | null) | undefined;
-    readonly rawGetRootNode: ((this: Node) => Node) | undefined;
-    readonly rawInnerText: ((this: HTMLElement) => string) | undefined;
-    readonly rawIsContentEditable: ((this: HTMLElement) => boolean) | undefined;
-    readonly rawValues: ReadonlyMap<string, ((this: Element) => string) | undefined>;
-    readonly rawChecked: ((this: HTMLInputElement) => boolean) | undefined;
-    readonly rawSelected: ((this: HTMLOptionElement) => boolean) | undefined;
-    readonly SKIP_TAGS: ReadonlySet<string>;
-    readonly OPAQUE_TAGS: ReadonlySet<string>;
-    readonly NON_HOST_TAGS: ReadonlySet<string>;
-    readonly PLACEHOLDER_NAMED_INPUT_TYPES: ReadonlySet<string>;
-    readonly ARIA_ROLES: ReadonlySet<string>;
-    readonly ARIA_CHECKED_ROLES: ReadonlySet<string>;
-  } | undefined;
-  if (statics === undefined) {
-    const elementGetter = (name: string): PropertyDescriptor['get'] => Object.getOwnPropertyDescriptor(Element.prototype, name)?.get;
-    const nodeProto: unknown = Object.getPrototypeOf(Element.prototype);
-    const nodeProtoObject = nodeProto !== null && typeof nodeProto === 'object' ? nodeProto : undefined;
-    const nodeGetter = (name: string): PropertyDescriptor['get'] =>
-      nodeProtoObject === undefined ? undefined : Object.getOwnPropertyDescriptor(nodeProtoObject, name)?.get;
-    const valueGetter = (prototype: object): ((this: Element) => string) | undefined => Object.getOwnPropertyDescriptor(prototype, 'value')?.get;
-    const opaqueTags = new Set(['svg', 'math', 'canvas', 'video', 'audio']);
-    statics = {
-      rawShadowRoot: elementGetter('shadowRoot'),
-      rawAssignedSlot: elementGetter('assignedSlot'),
-      rawFirstElementChild: elementGetter('firstElementChild'),
-      rawNextElementSibling: elementGetter('nextElementSibling'),
-      rawAttributes: elementGetter('attributes'),
-      rawCurrentCSSZoom: elementGetter('currentCSSZoom'),
-      rawTagName: elementGetter('tagName'),
-      rawLocalName: elementGetter('localName'),
-      rawNamespaceURI: elementGetter('namespaceURI'),
-      nodeProtoObject,
-      rawNodeType: nodeGetter('nodeType'),
-      rawNodeName: nodeGetter('nodeName'),
-      rawParentElement: nodeGetter('parentElement'),
-      rawFirstChild: nodeGetter('firstChild'),
-      rawNextSibling: nodeGetter('nextSibling'),
-      rawChildNodes: nodeGetter('childNodes'),
-      rawTextContent: nodeGetter('textContent'),
-      rawOwnerDocument: nodeGetter('ownerDocument'),
-      rawGetRootNode: nodeProtoObject === undefined
-        ? undefined
-        : (Object.getOwnPropertyDescriptor(nodeProtoObject, 'getRootNode')?.value as ((this: Node) => Node) | undefined),
-      rawInnerText: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'innerText')?.get,
-      rawIsContentEditable: Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'isContentEditable')?.get,
-      rawValues: new Map([
-        ['input', valueGetter(HTMLInputElement.prototype)],
-        ['textarea', valueGetter(HTMLTextAreaElement.prototype)],
-        ['select', valueGetter(HTMLSelectElement.prototype)],
-        ['option', valueGetter(HTMLOptionElement.prototype)],
-      ]),
-      rawChecked: Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'checked')?.get,
-      rawSelected: Object.getOwnPropertyDescriptor(HTMLOptionElement.prototype, 'selected')?.get,
-      SKIP_TAGS: new Set([
-        'script', 'style', 'noscript', 'template', 'head', 'meta', 'link',
-        'title', 'base', 'param', 'source', 'track', 'col', 'colgroup',
-        'frame', 'frameset', 'object', 'embed', 'next-route-announcer',
-      ]),
-      OPAQUE_TAGS: opaqueTags,
-      NON_HOST_TAGS: new Set([...opaqueTags, 'iframe', 'img', 'hr', 'br', 'wbr', 'area', 'a', 'button', 'input', 'textarea', 'select']),
-      PLACEHOLDER_NAMED_INPUT_TYPES: new Set(['text', 'password', 'number', 'search', 'tel', 'email', 'url']),
-      ARIA_ROLES: new Set([
-        'alert', 'alertdialog', 'application', 'article', 'banner', 'blockquote', 'button', 'caption',
-        'cell', 'checkbox', 'code', 'columnheader', 'combobox', 'complementary', 'contentinfo', 'definition',
-        'deletion', 'dialog', 'directory', 'document', 'emphasis', 'feed', 'figure', 'form',
-        'generic', 'grid', 'gridcell', 'group', 'heading', 'img', 'insertion', 'link',
-        'list', 'listbox', 'listitem', 'log', 'main', 'mark', 'marquee', 'math',
-        'meter', 'menu', 'menubar', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'navigation', 'none',
-        'note', 'option', 'paragraph', 'presentation', 'progressbar', 'radio', 'radiogroup', 'region',
-        'row', 'rowgroup', 'rowheader', 'scrollbar', 'search', 'searchbox', 'separator', 'slider',
-        'spinbutton', 'status', 'strong', 'subscript', 'superscript', 'switch', 'tab', 'table',
-        'tablist', 'tabpanel', 'term', 'textbox', 'time', 'timer', 'toolbar', 'tooltip',
-        'tree', 'treegrid', 'treeitem',
-      ]),
-      ARIA_CHECKED_ROLES: new Set(['checkbox', 'menuitemcheckbox', 'option', 'radio', 'switch', 'menuitemradio', 'treeitem']),
-    };
-    Object.defineProperty(globalThis, staticKey, { value: statics, enumerable: false, configurable: true });
-  }
-  const {
-    rawShadowRoot,
-    rawAssignedSlot,
-    rawFirstElementChild,
-    rawNextElementSibling,
-    rawAttributes,
-    rawCurrentCSSZoom,
-    rawTagName,
-    rawLocalName,
-    rawNamespaceURI,
-    nodeProtoObject,
-    rawNodeType,
-    rawNodeName,
-    rawParentElement,
-    rawFirstChild,
-    rawNextSibling,
-    rawChildNodes,
-    rawTextContent,
-    rawOwnerDocument,
-    rawGetRootNode,
-    rawInnerText,
-    rawIsContentEditable,
-    rawValues,
-    rawChecked,
-    rawSelected,
-    SKIP_TAGS,
-    OPAQUE_TAGS,
-    NON_HOST_TAGS,
-    PLACEHOLDER_NAMED_INPUT_TYPES,
-    ARIA_ROLES,
-    ARIA_CHECKED_ROLES,
-  } = statics;
   const hasAttribute = Element.prototype.hasAttribute;
   const rawGetAttribute = Element.prototype.getAttribute;
   const rawGetBoundingClientRect = Element.prototype.getBoundingClientRect;
   const rawGetClientRects = Element.prototype.getClientRects;
   const rawClosest = Element.prototype.closest;
+  const elementGetter = (name: string): PropertyDescriptor['get'] => Object.getOwnPropertyDescriptor(Element.prototype, name)?.get;
+  const rawShadowRoot: ((this: Element) => ShadowRoot | null) | undefined = elementGetter('shadowRoot');
+  const rawAssignedSlot: ((this: Element) => HTMLSlotElement | null) | undefined = elementGetter('assignedSlot');
+  const rawFirstElementChild: ((this: Element) => Element | null) | undefined = elementGetter('firstElementChild');
+  const rawNextElementSibling: ((this: Element) => Element | null) | undefined = elementGetter('nextElementSibling');
+  const rawAttributes: ((this: Element) => NamedNodeMap) | undefined = elementGetter('attributes');
+  const rawCurrentCSSZoom: ((this: Element) => unknown) | undefined = elementGetter('currentCSSZoom');
+  const rawTagName: ((this: Element) => string) | undefined = elementGetter('tagName');
+  const rawLocalName: ((this: Element) => string) | undefined = elementGetter('localName');
+  const rawNamespaceURI: ((this: Element) => string | null) | undefined = elementGetter('namespaceURI');
+  const nodeProto: unknown = Object.getPrototypeOf(Element.prototype);
+  const nodeProtoObject = nodeProto !== null && typeof nodeProto === 'object' ? nodeProto : undefined;
+  const nodeGetter = (name: string): PropertyDescriptor['get'] =>
+    nodeProtoObject === undefined ? undefined : Object.getOwnPropertyDescriptor(nodeProtoObject, name)?.get;
+  const rawNodeType: ((this: Node) => number) | undefined = nodeGetter('nodeType');
+  const rawNodeName: ((this: Node) => string) | undefined = nodeGetter('nodeName');
+  const rawParentElement: ((this: Node) => HTMLElement | null) | undefined = nodeGetter('parentElement');
+  const rawFirstChild: ((this: Node) => ChildNode | null) | undefined = nodeGetter('firstChild');
+  const rawNextSibling: ((this: Node) => ChildNode | null) | undefined = nodeGetter('nextSibling');
+  const rawChildNodes: ((this: Node) => NodeListOf<ChildNode>) | undefined = nodeGetter('childNodes');
+  const rawTextContent: ((this: Node) => string | null) | undefined = nodeGetter('textContent');
+  const rawOwnerDocument: ((this: Node) => Document | null) | undefined = nodeGetter('ownerDocument');
+  const rawGetRootNode = nodeProtoObject === undefined
+    ? undefined
+    : (Object.getOwnPropertyDescriptor(nodeProtoObject, 'getRootNode')?.value as ((this: Node) => Node) | undefined);
   const rawMatches = Element.prototype.matches;
   const rawGetScreenCTM = typeof SVGGraphicsElement === 'function' ? SVGGraphicsElement.prototype.getScreenCTM : undefined;
+  const rawInnerText: ((this: HTMLElement) => string) | undefined = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'innerText')?.get;
+  const rawIsContentEditable: ((this: HTMLElement) => boolean) | undefined = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'isContentEditable')?.get;
   const rawGetCTM = typeof SVGGraphicsElement === 'function' ? SVGGraphicsElement.prototype.getCTM : undefined;
   const rawGetBBox = typeof SVGGraphicsElement === 'function' ? SVGGraphicsElement.prototype.getBBox : undefined;
   const rawComputedStyleMap = typeof Element.prototype.computedStyleMap === 'function' ? Element.prototype.computedStyleMap : undefined;
   const rawGetBoxQuads = (Element.prototype as { readonly getBoxQuads?: (this: Element) => DOMQuad[] }).getBoxQuads;
   const rawCheckVisibility = typeof Element.prototype.checkVisibility === 'function' ? Element.prototype.checkVisibility : undefined;
+  const valueGetter = (prototype: object): ((this: Element) => string) | undefined => Object.getOwnPropertyDescriptor(prototype, 'value')?.get;
+  const rawValues = new Map([
+    ['input', valueGetter(HTMLInputElement.prototype)],
+    ['textarea', valueGetter(HTMLTextAreaElement.prototype)],
+    ['select', valueGetter(HTMLSelectElement.prototype)],
+    ['option', valueGetter(HTMLOptionElement.prototype)],
+  ]);
+  const rawChecked: ((this: HTMLInputElement) => boolean) | undefined = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'checked')?.get;
+  const rawSelected: ((this: HTMLOptionElement) => boolean) | undefined = Object.getOwnPropertyDescriptor(HTMLOptionElement.prototype, 'selected')?.get;
   const tagOf = (el: Element): string => (rawTagName !== undefined ? rawTagName.call(el) : el.tagName).toUpperCase();
   const localOf = (el: Element): string => (rawLocalName !== undefined ? rawLocalName.call(el) : el.localName);
   const namespaceOf = (el: Element): string | null => (rawNamespaceURI !== undefined ? rawNamespaceURI.call(el) : el.namespaceURI);
@@ -225,8 +131,32 @@ export const readSemanticsFunction = <Mode extends SemanticMode, Registry extend
   };
   const checkedOf = (el: HTMLInputElement): boolean => (rawChecked !== undefined ? rawChecked.call(el) : el.checked);
   const selectedOf = (el: HTMLOptionElement): boolean => (rawSelected !== undefined ? rawSelected.call(el) : el.selected);
+  const SKIP_TAGS = new Set([
+    'script',
+    'style',
+    'noscript',
+    'template',
+    'head',
+    'meta',
+    'link',
+    'title',
+    'base',
+    'param',
+    'source',
+    'track',
+    'col',
+    'colgroup',
+    'frame',
+    'frameset',
+    'object',
+    'embed',
+    'next-route-announcer',
+  ]);
+  const OPAQUE_TAGS = new Set(['svg', 'math', 'canvas', 'video', 'audio']);
   const SVG_LISTED = `a, text, foreignObject, [role], [tabindex], [aria-label], [aria-labelledby], [${CSS.escape(options.testIdAttribute)}]`;
+  const NON_HOST_TAGS = new Set([...OPAQUE_TAGS, 'iframe', 'img', 'hr', 'br', 'wbr', 'area', 'a', 'button', 'input', 'textarea', 'select']);
   const MAX_SELECT_OPTIONS = 60;
+  const PLACEHOLDER_NAMED_INPUT_TYPES = new Set(['text', 'password', 'number', 'search', 'tel', 'email', 'url']);
 
   const projection: {
     attributes: ReadonlySet<string> | null;
@@ -307,6 +237,21 @@ export const readSemanticsFunction = <Mode extends SemanticMode, Registry extend
       return cache.get(el) as T;
     };
   };
+
+  const ARIA_ROLES = new Set([
+    'alert', 'alertdialog', 'application', 'article', 'banner', 'blockquote', 'button', 'caption',
+    'cell', 'checkbox', 'code', 'columnheader', 'combobox', 'complementary', 'contentinfo', 'definition',
+    'deletion', 'dialog', 'directory', 'document', 'emphasis', 'feed', 'figure', 'form',
+    'generic', 'grid', 'gridcell', 'group', 'heading', 'img', 'insertion', 'link',
+    'list', 'listbox', 'listitem', 'log', 'main', 'mark', 'marquee', 'math',
+    'meter', 'menu', 'menubar', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'navigation', 'none',
+    'note', 'option', 'paragraph', 'presentation', 'progressbar', 'radio', 'radiogroup', 'region',
+    'row', 'rowgroup', 'rowheader', 'scrollbar', 'search', 'searchbox', 'separator', 'slider',
+    'spinbutton', 'status', 'strong', 'subscript', 'superscript', 'switch', 'tab', 'table',
+    'tablist', 'tabpanel', 'term', 'textbox', 'time', 'timer', 'toolbar', 'tooltip',
+    'tree', 'treegrid', 'treeitem',
+  ]);
+  const ARIA_CHECKED_ROLES = new Set(['checkbox', 'menuitemcheckbox', 'option', 'radio', 'switch', 'menuitemradio', 'treeitem']);
 
   const ariaBoolean = (el: Element, attribute: string): boolean | null => {
     const value = getAttr(el, attribute);
@@ -2983,46 +2928,27 @@ export const readSemanticsFunction = <Mode extends SemanticMode, Registry extend
         }
         return false;
       };
-      const normalizeRoleName = (raw: string): string => raw.replace(/[\u200b\u00ad]/g, '').trim().replace(/\s+/g, ' ');
-      const compileRoleNameMatcher = (
-        pattern: NonNullable<Extract<AllCandidateFilter, { readonly kind: 'role' }>['name']>,
-      ): ((raw: string) => boolean) => {
-        if (pattern.kind === 'regexp') {
-          const re = new RegExp(pattern.source, pattern.flags);
-          return (raw) => {
-            re.lastIndex = 0;
-            return re.test(normalizeRoleName(raw));
-          };
-        }
-        const gap = '[\\s\\p{Co}]';
-        const query = pattern.exact ? pattern.value : pattern.value.toUpperCase();
-        const body = normalizeRoleName(query)
-          .split(' ')
-          .map((word) => word.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'))
-          .join(`${gap}+`);
-        if (!pattern.exact) {
-          const re = new RegExp(body, 'u');
-          return (raw) => re.test(normalizeRoleName(raw).toUpperCase());
-        }
-        const re = new RegExp(body === '' ? `^${gap}*$` : `^${gap}*${body}${gap}*$`, 'u');
-        return (raw) => re.test(normalizeRoleName(raw));
-      };
-      const testIdMatchers = new Map<AllCandidateFilter, (raw: string) => boolean>();
-      const roleNameMatchers = new Map<AllCandidateFilter, (raw: string) => boolean>();
+      const matchers = new Map<AllCandidateFilter, (raw: string) => boolean>();
       const collectFilterMatchers = (current: AllCandidateFilter): void => {
         if (current.kind === 'testId' && current.pattern !== undefined) {
           const { pattern } = current;
           if (pattern.kind === 'string') {
-            testIdMatchers.set(current, (raw) => raw === pattern.value);
+            matchers.set(current, (raw) => raw === pattern.value);
           } else {
             const re = new RegExp(pattern.source, pattern.flags);
-            testIdMatchers.set(current, (raw) => {
+            matchers.set(current, (raw) => {
               re.lastIndex = 0;
               return re.test(raw);
             });
           }
         } else if (current.kind === 'role' && current.name !== undefined) {
-          roleNameMatchers.set(current, compileRoleNameMatcher(current.name));
+          const { source, flags, uppercase } = current.name;
+          const re = new RegExp(source, flags);
+          matchers.set(current, (raw) => {
+            const normalized = raw.replace(/[\u200b\u00ad]/g, '').trim().replace(/\s+/g, ' ');
+            re.lastIndex = 0;
+            return re.test(uppercase ? normalized.toUpperCase() : normalized);
+          });
         } else if (current.kind === 'any') {
           for (const sub of current.filters) collectFilterMatchers(sub);
         }
@@ -3037,7 +2963,7 @@ export const readSemanticsFunction = <Mode extends SemanticMode, Registry extend
             if (ariaRole !== null) {
               if (ariaRole !== wantedRole) return false;
               if (current.level !== undefined && levelOf(el, tag, ariaRole) !== current.level) return false;
-              const nameMatcher = roleNameMatchers.get(current);
+              const nameMatcher = matchers.get(current);
               if (nameMatcher !== undefined && !nameMatcher(roleNameOf(el).raw ?? '')) return false;
               return true;
             }
@@ -3057,7 +2983,7 @@ export const readSemanticsFunction = <Mode extends SemanticMode, Registry extend
           case 'testId': {
             const raw = getAttr(el, options.testIdAttribute);
             if (raw === null) return false;
-            const matcher = testIdMatchers.get(current);
+            const matcher = matchers.get(current);
             return matcher === undefined ? true : matcher(raw);
           }
           case 'placeholder':
