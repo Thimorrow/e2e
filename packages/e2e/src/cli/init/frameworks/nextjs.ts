@@ -7,7 +7,7 @@ const DEFAULT_PORT = 3000;
 const BUILD_SCRIPT = 'build';
 const START_SCRIPT = 'start';
 const PORT_FLAGS = new Set(['--port', '-p']);
-const CONCURRENTLY = /(?:^|\s)concurrently\s/u;
+const CONCURRENTLY_ARGS = /(?<=(?:^|\s)concurrently\s).*/u;
 const QUOTED = /"[^"]*"|'[^']*'/gu;
 
 export const nextjs: Framework = {
@@ -58,8 +58,9 @@ function runsNext(script: string): boolean {
 }
 
 function withoutSiblings(script: string): string {
-  if (!CONCURRENTLY.test(script) || !script.match(QUOTED)?.some(runsNext)) return script;
-  return script.replace(QUOTED, (command) => (runsNext(command) ? command : ''));
+  return script.replace(CONCURRENTLY_ARGS, (args) =>
+    args.match(QUOTED)?.some(runsNext) === true ? args.replace(QUOTED, (command) => (runsNext(command) ? command : '')) : args,
+  );
 }
 
 function scriptPort(script: string): number | undefined {

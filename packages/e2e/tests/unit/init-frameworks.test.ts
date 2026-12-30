@@ -35,7 +35,7 @@ describe('detectFramework', () => {
     ['PORT=4100 next dev --port 4200', 4200],
     ['concurrently "next dev -p 4300" "tsc --watch"', 4300],
     ['concurrently "next dev" "json-server --port 3001 db.json"', 3000],
-    ['PORT=4600 concurrently "PORT=4000 node api.js" "next dev"', 4600],
+    ['cross-env "PORT=4600" concurrently "PORT=4000 node api.js" "next dev"', 4600],
     ['concurrently "npm run web -- -p 4700" "tsc --watch"', 4700],
     ['next dev -p 4400 && echo ready', 4400],
     ['node scripts/preflight.js && next dev --port 4500', 4500],
