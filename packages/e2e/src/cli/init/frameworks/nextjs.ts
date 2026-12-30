@@ -7,6 +7,8 @@ const DEFAULT_PORT = 3000;
 const BUILD_SCRIPT = 'build';
 const START_SCRIPT = 'start';
 const PORT_FLAGS = new Set(['--port', '-p']);
+const CONCURRENTLY = /(?:^|\s)concurrently\s/u;
+const QUOTED = /"[^"]*"|'[^']*'/gu;
 
 export const nextjs: Framework = {
   claims: (manifest) => declares(manifest, 'next'),
@@ -51,8 +53,17 @@ function portSetting(tokens: readonly string[]): string | undefined {
   return variable;
 }
 
+function runsNext(script: string): boolean {
+  return commandsOf(script).some((command) => command.includes('next'));
+}
+
+function withoutSiblings(script: string): string {
+  if (!CONCURRENTLY.test(script) || !script.match(QUOTED)?.some(runsNext)) return script;
+  return script.replace(QUOTED, (command) => (runsNext(command) ? command : ''));
+}
+
 function scriptPort(script: string): number | undefined {
-  const commands = commandsOf(script);
+  const commands = commandsOf(withoutSiblings(script));
   const server = commands.findIndex((command) => command.includes('next'));
   if (server !== -1 && commands.some((command, index) => index !== server && portSetting(command) !== undefined)) return undefined;
   const value = portSetting(server === -1 ? commands.flat() : commands[server] ?? []);
