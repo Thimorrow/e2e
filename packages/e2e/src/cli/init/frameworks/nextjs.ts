@@ -48,7 +48,7 @@ function portSetting(tokens: readonly string[]): string | undefined {
       ? tokens[index + 1] ?? ''
       : /^--port=(.*)$/u.exec(token)?.[1] ?? /^-p(\d.*)$/u.exec(token)?.[1];
     if (flag !== undefined) return flag;
-    variable = /^PORT=(.*)$/u.exec(token)?.[1] ?? variable;
+    variable ??= /^PORT=(.*)$/u.exec(token)?.[1];
   }
   return variable;
 }
