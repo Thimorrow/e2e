@@ -2940,17 +2940,20 @@ export const readSemanticsFunction = <Mode extends SemanticMode, Registry extend
       return styleOf(el)?.display === 'contents';
     };
 
-    const ariaNameOf = memoized((el: Element): string | null => {
+    const roleNameOf = memoized((el: Element) => {
       const role = ariaRoleOf(el);
-      return role === null ? null : nameAs(el, role, true);
+      if (role === null) return { raw: null, useAria: true };
+      const useAria = role !== roleOf(el, lowerTagOf(el)) || needsRoleName(el, role);
+      return { raw: useAria ? nameAs(el, role, true) : accessibleName(el), useAria };
     });
 
     const markRoleRead = (node: RawObservedNode, el: Element, ariaHidden: boolean): void => {
       if (ariaHidden || ((isHidden(el) || styleOf(el)?.display === 'contents') && isHiddenForAria(el))) node.ariaHidden = true;
       const ariaRole = ariaRoleOf(el);
       if (isMixed(el, ariaRole ?? node.role)) node.mixed = true;
+      if (ariaRole === null && node.role === null) return;
+      const { raw, useAria } = roleNameOf(el);
       if (ariaRole !== node.role) {
-        const raw = ariaRole === null ? null : ariaNameOf(el);
         const name = reportedName(el, raw);
         node.ariaRead = {
           ...node.ariaRead,
@@ -2961,16 +2964,13 @@ export const readSemanticsFunction = <Mode extends SemanticMode, Registry extend
         };
         return;
       }
-      if (node.role === null) return;
-      if (needsRoleName(el, node.role)) {
-        const raw = ariaNameOf(el);
+      if (useAria) {
         const name = reportedName(el, raw);
         if (name !== node.name || raw !== name) {
           node.ariaRead = { ...node.ariaRead, role: node.role, name, ...(raw !== name ? { rawName: raw } : {}), level: node.level };
         }
         return;
       }
-      const raw = accessibleName(el);
       if (raw !== node.name) {
         node.ariaRead = { ...node.ariaRead, role: node.role, name: node.name, rawName: raw, level: node.level };
       }
@@ -3038,7 +3038,7 @@ export const readSemanticsFunction = <Mode extends SemanticMode, Registry extend
               if (ariaRole !== wantedRole) return false;
               if (current.level !== undefined && levelOf(el, tag, ariaRole) !== current.level) return false;
               const nameMatcher = roleNameMatchers.get(current);
-              if (nameMatcher !== undefined && !nameMatcher(ariaNameOf(el) ?? '')) return false;
+              if (nameMatcher !== undefined && !nameMatcher(roleNameOf(el).raw ?? '')) return false;
               return true;
             }
             if (wantedRole !== 'iframe' && wantedRole !== 'box') return false;
