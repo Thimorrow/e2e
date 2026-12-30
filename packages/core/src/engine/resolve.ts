@@ -71,8 +71,95 @@ export interface ResolveExpressionOptions {
   readonly labels?: (node: SemanticNode) => readonly string[] | undefined;
 }
 
+const NON_WHITESPACE = /\S/u;
+
 export function shownText(node: Pick<SemanticNode, 'name' | 'text'>): string | undefined {
-  return node.text !== undefined && /\S/u.test(node.text) ? node.text : node.name;
+  return node.text !== undefined && NON_WHITESPACE.test(node.text) ? node.text : node.name;
+}
+
+function directSubtreeHasText(node: SemanticNode, matches: (text: string) => boolean): boolean {
+  if (node.name !== undefined && matches(node.name)) return true;
+  if (node.text !== undefined && matches(node.text)) return true;
+  if (node.value !== undefined && matches(node.value)) return true;
+  const children = node.children;
+  if (children === undefined) return false;
+  for (let i = 0; i < children.length; i += 1) {
+    if (directSubtreeHasText(children[i]!, matches)) return true;
+  }
+  return false;
+}
+
+function directDescendantsMatch(node: SemanticNode, matchesQuery: (candidate: SemanticNode) => boolean): boolean {
+  const children = node.children;
+  if (children === undefined) return false;
+  for (let i = 0; i < children.length; i += 1) {
+    const child = children[i]!;
+    if (matchesQuery(child) || directDescendantsMatch(child, matchesQuery)) return true;
+  }
+  return false;
+}
+
+function canWalkFilterDirectly(expression: Extract<LocatorExpression, { kind: 'filter' }>): boolean {
+  if (expression.source.kind !== 'query' || expression.source.scope !== undefined) return false;
+  if (expression.has !== undefined && (expression.has.kind !== 'query' || expression.has.scope !== undefined)) return false;
+  if (expression.hasNot !== undefined && (expression.hasNot.kind !== 'query' || expression.hasNot.scope !== undefined)) return false;
+  return true;
+}
+
+function filterTreeDirectly(
+  expression: Extract<LocatorExpression, { kind: 'filter' }>,
+  roots: readonly SemanticNode[],
+  options: ResolveExpressionOptions,
+  firstOnly: boolean,
+): SemanticNode[] {
+  const sourceQuery = (expression.source as Extract<LocatorExpression, { kind: 'query' }>).query;
+  const { matchesQuery, innermost } = compileQueryMatcher(sourceQuery, options);
+  const hasText = expression.hasText === undefined ? undefined : compileTextMatcher(expression.hasText);
+  const hasNotText = expression.hasNotText === undefined ? undefined : compileTextMatcher(expression.hasNotText);
+  const hasQuery =
+    expression.has === undefined
+      ? undefined
+      : compileQueryMatcher((expression.has as Extract<LocatorExpression, { kind: 'query' }>).query, options).matchesQuery;
+  const hasNotQuery =
+    expression.hasNot === undefined
+      ? undefined
+      : compileQueryMatcher((expression.hasNot as Extract<LocatorExpression, { kind: 'query' }>).query, options).matchesQuery;
+  const passes = (node: SemanticNode): boolean => {
+    if (hasText !== undefined && !directSubtreeHasText(node, hasText)) return false;
+    if (hasNotText !== undefined && directSubtreeHasText(node, hasNotText)) return false;
+    if (hasQuery !== undefined && !directDescendantsMatch(node, hasQuery)) return false;
+    if (hasNotQuery !== undefined && directDescendantsMatch(node, hasNotQuery)) return false;
+    return true;
+  };
+  if (innermost) {
+    const candidates = queryTree(sourceQuery, roots, options);
+    const out: SemanticNode[] = [];
+    for (let i = 0; i < candidates.length; i += 1) {
+      const node = candidates[i]!;
+      if (!passes(node)) continue;
+      if (firstOnly) return [node];
+      out.push(node);
+    }
+    return out;
+  }
+  const matches: SemanticNode[] = [];
+  const walk = (node: SemanticNode): boolean => {
+    if (matchesQuery(node) && passes(node)) {
+      matches.push(node);
+      if (firstOnly) return true;
+    }
+    const children = node.children;
+    if (children !== undefined) {
+      for (let i = 0; i < children.length; i += 1) {
+        if (walk(children[i]!)) return true;
+      }
+    }
+    return false;
+  };
+  for (let i = 0; i < roots.length; i += 1) {
+    if (walk(roots[i]!)) break;
+  }
+  return matches;
 }
 
 /**
@@ -105,6 +192,12 @@ export function resolveExpression(
   if (expression.kind === 'query' && expression.scope === undefined) {
     return queryTree(expression.query, nodes, options);
   }
+  if (expression.kind === 'filter' && canWalkFilterDirectly(expression)) {
+    return filterTreeDirectly(expression, nodes, options, false);
+  }
+  if (expression.kind === 'index' && expression.index === 'first' && expression.source.kind === 'filter' && canWalkFilterDirectly(expression.source)) {
+    return filterTreeDirectly(expression.source, nodes, options, true);
+  }
   const tree = indexTree(nodes);
   return resolve(expression, { start: 0, end: tree.all.length }, tree, options);
 }
@@ -112,14 +205,27 @@ export function resolveExpression(
 function queryTree(query: SemanticQuery, roots: readonly SemanticNode[], options: ResolveExpressionOptions): SemanticNode[] {
   const { matchesQuery, innermost } = compileQueryMatcher(query, options);
   const matches: SemanticNode[] = [];
+  if (!innermost) {
+    const walk = (node: SemanticNode): void => {
+      if (matchesQuery(node)) matches.push(node);
+      const children = node.children;
+      if (children !== undefined) {
+        for (let i = 0; i < children.length; i += 1) walk(children[i]!);
+      }
+    };
+    for (let i = 0; i < roots.length; i += 1) walk(roots[i]!);
+    return matches;
+  }
   const walk = (node: SemanticNode): void => {
     const matched = matchesQuery(node);
     const before = matches.length;
-    if (matched && !innermost) matches.push(node);
-    for (const child of node.children ?? []) walk(child);
-    if (matched && innermost && matches.length === before) matches.push(node);
+    const children = node.children;
+    if (children !== undefined) {
+      for (let i = 0; i < children.length; i += 1) walk(children[i]!);
+    }
+    if (matched && matches.length === before) matches.push(node);
   };
-  for (const root of roots) walk(root);
+  for (let i = 0; i < roots.length; i += 1) walk(roots[i]!);
   return matches;
 }
 
@@ -144,6 +250,52 @@ function indexTree(roots: readonly SemanticNode[]): TreeIndex {
   };
   for (const root of roots) walk(root);
   return { all, subtrees };
+}
+
+function compileExists(
+  expression: LocatorExpression,
+  tree: TreeIndex,
+  options: ResolveExpressionOptions,
+): (within: Range) => boolean {
+  if (expression.kind === 'query' && expression.scope === undefined) {
+    const { matchesQuery } = compileQueryMatcher(expression.query, options);
+    return ({ start, end }) => {
+      for (let index = start; index < end; index += 1) {
+        if (matchesQuery(tree.all[index]!)) return true;
+      }
+      return false;
+    };
+  }
+  return (within) => resolve(expression, within, tree, options).length > 0;
+}
+
+function resolveFilter(
+  expression: Extract<LocatorExpression, { kind: 'filter' }>,
+  within: Range,
+  tree: TreeIndex,
+  options: ResolveExpressionOptions,
+  firstOnly: boolean,
+): SemanticNode[] {
+  const source = resolve(expression.source, within, tree, options);
+  if (source.length === 0) return [];
+  const hasText = expression.hasText === undefined ? undefined : compileTextMatcher(expression.hasText);
+  const hasNotText = expression.hasNotText === undefined ? undefined : compileTextMatcher(expression.hasNotText);
+  const has = expression.has === undefined ? undefined : compileExists(expression.has, tree, options);
+  const hasNot = expression.hasNot === undefined ? undefined : compileExists(expression.hasNot, tree, options);
+  const out: SemanticNode[] = [];
+  for (let i = 0; i < source.length; i += 1) {
+    const node = source[i]!;
+    if (hasText !== undefined && !subtreeHasText(node, within, tree, hasText)) continue;
+    if (hasNotText !== undefined && subtreeHasText(node, within, tree, hasNotText)) continue;
+    if (has !== undefined || hasNot !== undefined) {
+      const inside = descendantRange(node, within, tree);
+      if (has !== undefined && !has(inside)) continue;
+      if (hasNot !== undefined && hasNot(inside)) continue;
+    }
+    if (firstOnly) return [node];
+    out.push(node);
+  }
+  return out;
 }
 
 function resolve(
@@ -176,24 +328,14 @@ function resolve(
       const matches = own.length === 0 ? inside : inDocumentOrder([...own, ...inside], within, tree);
       return innermost ? innermostOnly(matches, tree) : matches;
     }
-    case 'filter': {
-      const source = resolve(expression.source, within, tree, options);
-      const hasText = expression.hasText === undefined ? undefined : compileTextMatcher(expression.hasText);
-      const hasNotText = expression.hasNotText === undefined ? undefined : compileTextMatcher(expression.hasNotText);
-      return source.filter((node) => {
-        if (hasText !== undefined && !subtreeHasText(node, within, tree, hasText)) return false;
-        if (hasNotText !== undefined && subtreeHasText(node, within, tree, hasNotText)) return false;
-        if (expression.has !== undefined || expression.hasNot !== undefined) {
-          const inside = descendantRange(node, within, tree);
-          if (expression.has !== undefined && resolve(expression.has, inside, tree, options).length === 0) return false;
-          if (expression.hasNot !== undefined && resolve(expression.hasNot, inside, tree, options).length > 0) return false;
-        }
-        return true;
-      });
-    }
+    case 'filter':
+      return resolveFilter(expression, within, tree, options, false);
     case 'index': {
-      const source = resolve(expression.source, within, tree, options);
       const { index } = expression;
+      if (index === 'first' && expression.source.kind === 'filter') {
+        return resolveFilter(expression.source, within, tree, options, true);
+      }
+      const source = resolve(expression.source, within, tree, options);
       if (index === 'first') return source.slice(0, 1);
       if (index === 'last') return source.slice(-1);
       const picked = source[index];
@@ -343,17 +485,24 @@ function compileKindMatcher(
         };
       }
       const name = query.name === undefined ? undefined : compileTextMatcher(query.name);
-      const wanted = query.states ?? {};
+      const wanted = query.states;
+      const stateChecks: (readonly [(typeof STATE_KEYS)[number], boolean])[] = [];
+      if (wanted !== undefined) {
+        for (const key of STATE_KEYS) {
+          const expected = wanted[key];
+          if (expected !== undefined) stateChecks.push([key, expected]);
+        }
+      }
+      const wantedLevel = query.level;
       return (node) => {
         if ((node.role ?? '') !== role.value) return false;
         if (name !== undefined && !name(node.name ?? '')) return false;
         if (roleSkipsHidden && node.states?.hidden === true) return false;
-        for (const key of STATE_KEYS) {
-          const expected = wanted[key];
-          if (expected === undefined) continue;
+        for (let i = 0; i < stateChecks.length; i += 1) {
+          const [key, expected] = stateChecks[i]!;
           if (roleState(node, key) !== expected || ((key === 'checked' || key === 'pressed') && mixed?.(node) === true)) return false;
         }
-        return query.level === undefined || node.level === query.level;
+        return wantedLevel === undefined || node.level === wantedLevel;
       };
     }
     case 'label': {

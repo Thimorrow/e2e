@@ -97,12 +97,19 @@ export function fieldsEqual(
   return fields.every((field) => recorded[field] === undefined || candidate[field] === recorded[field]);
 }
 
-function fieldsIdentical(
-  recorded: TraceTargetDescriptor,
-  candidate: TraceTargetDescriptor,
-  fields: readonly DescriptorField[],
-): boolean {
-  return fields.every((field) => candidate[field] === recorded[field]);
+function matchesIdentityEqual(recorded: TraceTargetDescriptor, view: TraceTargetDescriptor, checkText: boolean): boolean {
+  if (recorded.role !== undefined && view.role !== recorded.role) return false;
+  if (recorded.name !== undefined && view.name !== recorded.name) return false;
+  if (recorded.testId !== undefined && view.testId !== recorded.testId) return false;
+  if (recorded.placeholder !== undefined && view.placeholder !== recorded.placeholder) return false;
+  if (recorded.inputPurpose !== undefined && view.inputPurpose !== recorded.inputPurpose) return false;
+  return !checkText || recorded.text === undefined || view.text === recorded.text;
+}
+
+function matchesIdentityExact(recorded: TraceTargetDescriptor, view: TraceTargetDescriptor, checkText: boolean): boolean {
+  if (view.role !== recorded.role || view.name !== recorded.name || view.testId !== recorded.testId) return false;
+  if (view.placeholder !== recorded.placeholder || view.inputPurpose !== recorded.inputPurpose) return false;
+  return !checkText || view.text === recorded.text;
 }
 
 const projections = new WeakMap<ReadonlyMap<string, RedactedNode>, readonly DescribedNode[]>();
@@ -290,29 +297,54 @@ function tierMatches(tier: DescriptorTier, nodes: ReadonlyMap<string, RedactedNo
     if (within !== undefined && containerKey(child.ref.id, nodes, parents) !== within) return [];
     return [child.ref.id];
   }
-  const equal = isAnonymous(recorded) ? fieldsIdentical : fieldsEqual;
+  const anonymous = isAnonymous(recorded);
   const byId = isIdTarget(recorded);
   const fields = recorded.testId === undefined && recorded.name === undefined ? IDENTITY_FIELDS_WITH_TEXT : IDENTITY_FIELDS;
   const scope = recorded.withinTestId;
-  const containers = scope === undefined ? [] : candidates.filter((candidate) => candidate.descriptor.testId === scope);
-  if (scope !== undefined && containers.length !== 1) return [];
-  const parent = containers[0]?.id;
-  const matches = candidates.filter((candidate) => {
-    const view = tierView(tier, candidate.descriptor);
-    if (view === undefined) return false;
-    if (byId ? recorded.testId !== view.testId : !equal(recorded, view, fields)) return false;
+  let parent: string | undefined;
+  if (scope !== undefined) {
+    let found = 0;
+    for (let i = 0; i < candidates.length; i += 1) {
+      const candidate = candidates[i]!;
+      if (candidate.descriptor.testId === scope) {
+        parent = candidate.id;
+        found += 1;
+        if (found > 1) return [];
+      }
+    }
+    if (found !== 1) return [];
+  }
+  const shapeTier = tier.kind === 'shape';
+  const recTestId = recorded.testId;
+  const checkText = recorded.testId === undefined && recorded.name === undefined;
+  const matchedNodes: DescribedNode[] = [];
+  for (let i = 0; i < candidates.length; i += 1) {
+    const candidate = candidates[i]!;
+    const view = shapeTier ? tierView(tier, candidate.descriptor) : candidate.descriptor;
+    if (view === undefined) continue;
+    if (byId) {
+      if (recTestId !== view.testId) continue;
+    } else if (anonymous) {
+      if (!matchesIdentityExact(recorded, view, checkText)) continue;
+    } else if (!matchesIdentityEqual(recorded, view, checkText)) {
+      continue;
+    }
     if (parent !== undefined) {
       parents ??= parentsOf(nodes);
       let id = parents.get(candidate.id);
       while (id !== undefined && id !== parent) id = parents.get(id);
-      if (id === undefined) return false;
+      if (id === undefined) continue;
     }
-    if (within === undefined) return true;
-    parents ??= parentsOf(nodes);
-    return containerKey(candidate.id, nodes, parents) === within;
-  });
-  if (byId && matches.length === 1 && !fieldsEqual(recorded, matches[0]!.descriptor, fields)) return [];
-  return matches.map((candidate) => candidate.id);
+    if (within !== undefined) {
+      parents ??= parentsOf(nodes);
+      if (containerKey(candidate.id, nodes, parents) !== within) continue;
+    }
+    matchedNodes.push(candidate);
+  }
+  if (byId && matchedNodes.length === 1 && !fieldsEqual(recorded, matchedNodes[0]!.descriptor, fields)) return [];
+  const ids: string[] = [];
+  for (let i = 0; i < matchedNodes.length; i += 1) ids.push(matchedNodes[i]!.id);
+  return ids;
 }
 
 export function relocationGroupCounter(

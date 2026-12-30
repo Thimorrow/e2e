@@ -18,8 +18,13 @@ export function boundIsAmbiguous(text: string, maxChars: number): boolean {
   return text.length > maxChars || (text.length >= maxChars - 1 && text.endsWith('…'));
 }
 
+const NON_SINGLE_SPACE_WS = /\s\s|[^\S ]/u;
+
 export function normalizeText(text: string): string {
-  if (!/\s\s|[^\S ]/u.test(text)) return text.trim();
+  if (text.length === 0) return '';
+  if (!NON_SINGLE_SPACE_WS.test(text)) {
+    return text.charCodeAt(0) > 32 && text.charCodeAt(text.length - 1) > 32 ? text : text.trim();
+  }
   return text.replace(/\s+/gu, ' ').trim();
 }
 

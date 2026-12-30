@@ -126,7 +126,7 @@ type TextFilterPattern =
  * layout reads on non-candidates.
  */
 export type AllCandidateFilter =
-  | { readonly kind: 'role'; readonly role: string }
+  | { readonly kind: 'role'; readonly role: string; readonly name?: TextFilterPattern; readonly level?: number }
   | { readonly kind: 'label' }
   | { readonly kind: 'testId'; readonly pattern?: TextFilterPattern }
   | { readonly kind: 'placeholder' }

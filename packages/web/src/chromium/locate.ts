@@ -298,7 +298,19 @@ function directFilter(expression: LocatorExpression): AllCandidateFilter | undef
         switch (part.query.kind) {
           case 'role':
             if (part.query.value.kind !== 'string') return false;
-            add({ kind: 'role', role: part.query.value.value });
+            add({
+              kind: 'role',
+              role: part.query.value.value,
+              ...(part.query.name === undefined
+                ? {}
+                : {
+                    name:
+                      part.query.name.kind === 'regexp'
+                        ? { kind: 'regexp', source: part.query.name.source, flags: part.query.name.flags }
+                        : { kind: 'string', value: part.query.name.value, exact: part.query.name.exact },
+                  }),
+              ...(part.query.level === undefined ? {} : { level: part.query.level }),
+            });
             return true;
           case 'label':
             add({ kind: 'label' });
