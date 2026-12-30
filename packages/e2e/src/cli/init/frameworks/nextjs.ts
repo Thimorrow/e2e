@@ -8,7 +8,7 @@ const BUILD_SCRIPT = 'build';
 const START_SCRIPT = 'start';
 const PORT_FLAGS = new Set(['--port', '-p']);
 const CONCURRENTLY_ARGS = /(?<=(?:^|\s)concurrently\s).*/u;
-const QUOTED = /"[^"]*"|'[^']*'/gu;
+const QUOTED_ARG = /((?:-n|--names)[\s=]+)?("[^"]*"|'[^']*')/gu;
 
 export const nextjs: Framework = {
   claims: (manifest) => declares(manifest, 'next'),
@@ -48,7 +48,7 @@ function portSetting(tokens: readonly string[]): string | undefined {
       ? tokens[index + 1] ?? ''
       : /^--port=(.*)$/u.exec(token)?.[1] ?? /^-p(\d.*)$/u.exec(token)?.[1];
     if (flag !== undefined) return flag;
-    variable ??= /^PORT=(.*)$/u.exec(token)?.[1];
+    variable = /^PORT=(.*)$/u.exec(token)?.[1] ?? variable;
   }
   return variable;
 }
@@ -58,9 +58,15 @@ function runsNext(script: string): boolean {
 }
 
 function withoutSiblings(script: string): string {
-  return script.replace(CONCURRENTLY_ARGS, (args) =>
-    args.match(QUOTED)?.some(runsNext) === true ? args.replace(QUOTED, (command) => (runsNext(command) ? command : '')) : args,
-  );
+  return script.replace(CONCURRENTLY_ARGS, (args) => {
+    let found = false;
+    const kept = args.replace(QUOTED_ARG, (text, names: string | undefined, command: string) => {
+      const next = names === undefined && runsNext(command);
+      found ||= next;
+      return next ? text : '';
+    });
+    return found ? kept : args;
+  });
 }
 
 function scriptPort(script: string): number | undefined {
