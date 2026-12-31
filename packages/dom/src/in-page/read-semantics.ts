@@ -2718,12 +2718,6 @@ export const readSemanticsFunction = <Mode extends SemanticMode, Registry extend
     return control ?? target;
   };
 
-  const defaultSecureField = options.secureFieldSelector === 'input[type="password" i]';
-  const isSecureField = (el: Element): boolean =>
-    defaultSecureField
-      ? localOf(el) === 'input' && (getAttr(el, 'type') ?? '').toLowerCase() === 'password'
-      : elMatches(el, options.secureFieldSelector);
-
   const describe = (el: Element, style = styleOf(el)): RawNodeData & Pick<RawObservedNode, 'ariaRead'> => {
     const tag = lowerTagOf(el);
     const autocomplete = (getAttr(el, 'autocomplete') ?? '').toLowerCase();
@@ -2736,7 +2730,7 @@ export const readSemanticsFunction = <Mode extends SemanticMode, Registry extend
     const disabled = isDisabled(target);
 
     const pressed = ariaBoolean(el, 'aria-pressed');
-    const secure = isSecureField(el);
+    const secure = elMatches(el, options.secureFieldSelector);
     let selection: string | null = null;
     if (focusedElement === el && !secure) {
       selection = selectedTextOf(el);
@@ -2794,7 +2788,7 @@ export const readSemanticsFunction = <Mode extends SemanticMode, Registry extend
       name,
       labels,
       text,
-      value: secure || (target !== el && isSecureField(target)) ? null : value,
+      value: secure || (target !== el && elMatches(target, options.secureFieldSelector)) ? null : value,
       selection,
       inputPurpose,
       states: {
