@@ -124,6 +124,7 @@ export interface NodeOps {
   setPassword(value: string): boolean;
   findScrollContainer(edge: 'top' | 'bottom' | 'left' | 'right', fromCenter?: boolean): Element | null;
   scrollToEdge(edge: 'top' | 'bottom' | 'left' | 'right'): Promise<{ readonly state: 'settled' | 'moved' | 'detached'; readonly from: number; readonly extent: number }>;
+  probeStable(enabled: boolean, scrolls: boolean): Promise<{ readonly kind: 'noBox' } | { readonly kind: 'moving' } | { readonly kind: 'needsScroll' } | { readonly kind: 'probed'; readonly probe: ActionableProbe }>;
   probeActionable(enabled: boolean, scrolls: boolean, align?: ScrollAlign): Promise<ActionableProbe>;
   swipeBox(vertical: boolean, align?: ScrollAlign): ActionableProbe;
   swipeArea(align?: ScrollAlign): Promise<SwipeArea>;
@@ -1896,6 +1897,41 @@ export function nodeOp<K extends keyof NodeOps>(node: Node, name: K, args: Param
       if (isInput(active)) return TEXT_INPUT_TYPES.has(typeOf(active)) || TYPED_PICKER_TYPES.has(typeOf(active));
       return !(active instanceof HTMLButtonElement || active instanceof HTMLAnchorElement || active instanceof SVGAElement);
     },
+    async probeStable(enabled, scrolls) {
+      const still = await ops.stableBox();
+      if (still.box === null) return { kind: 'noBox' };
+      if (still.moving) return { kind: 'moving' };
+      const ready = ops.checkEnabled(enabled);
+      if (!ready.ok) return { kind: 'probed', probe: { ok: false, reason: ready.reason } };
+      const element = live();
+      if (scrolls) {
+        const subject = drawingLabel(element) ?? element;
+        if (clientRectsOf(subject).length === 0 && getComputedStyle(subject).display === 'contents') return { kind: 'needsScroll' };
+        const target = laidOut(subject);
+        if (clientRectsOf(target).length > 0) {
+          const rect = elRect(target);
+          const shown = clippedRect(target, rect, undefined, true);
+          const clippedX = shown.left > rect.left + 0.5 || shown.right < rect.right - 0.5;
+          const clippedY = shown.top > rect.top + 0.5 || shown.bottom < rect.bottom - 0.5;
+          if (clippedX || clippedY) return { kind: 'needsScroll' };
+          const targetStyle = getComputedStyle(target);
+          const hasMarginY = (Number.parseFloat(targetStyle.scrollMarginTop) || 0) !== 0 || (Number.parseFloat(targetStyle.scrollMarginBottom) || 0) !== 0;
+          const hasMarginX = (Number.parseFloat(targetStyle.scrollMarginLeft) || 0) !== 0 || (Number.parseFloat(targetStyle.scrollMarginRight) || 0) !== 0;
+          if (hasMarginX || hasMarginY) return { kind: 'needsScroll' };
+          const root = ownerDocOf(target).documentElement;
+          if (root !== null) {
+            const rootStyle = getComputedStyle(root);
+            const hasPadY = (Number.parseFloat(rootStyle.scrollPaddingTop) || 0) > 0 || (Number.parseFloat(rootStyle.scrollPaddingBottom) || 0) > 0;
+            const hasPadX = (Number.parseFloat(rootStyle.scrollPaddingLeft) || 0) > 0 || (Number.parseFloat(rootStyle.scrollPaddingRight) || 0) > 0;
+            if (hasPadX || hasPadY) return { kind: 'needsScroll' };
+          }
+        }
+      }
+      const aimed = aim(still.box);
+      if (!aimed.ok && scrolls && (aimed.outside === true || aimed.covered === true)) return { kind: 'needsScroll' };
+      if (aimed.ok && turned(element) && drawingLabel(element) === null) return { kind: 'probed', probe: { ...aimed, turned: { width: viewWidth(), height: viewHeight() } } };
+      return { kind: 'probed', probe: aimed };
+    },
     async probeActionable(enabled, scrolls, align) {
       const ready = ops.checkEnabled(enabled);
       if (!ready.ok) return { ok: false, reason: ready.reason };
@@ -1903,9 +1939,11 @@ export function nodeOp<K extends keyof NodeOps>(node: Node, name: K, args: Param
       else if (scrolls) ops.scrollIntoViewIfNeeded(true);
       const { box } = await ops.stableBox(false);
       if (box === null) return { ok: false, reason: 'it has no box on screen (hidden, or empty)' };
-      modalState = undefined;
-      const settledState = ops.checkEnabled(enabled);
-      if (!settledState.ok) return { ok: false, reason: settledState.reason };
+      if (scrolled || align !== undefined) {
+        modalState = undefined;
+        const settledState = ops.checkEnabled(enabled);
+        if (!settledState.ok) return { ok: false, reason: settledState.reason };
+      }
       const aimed = aim(box);
       return aimed.ok && turned(live()) && drawingLabel(live()) === null ? { ...aimed, turned: { width: viewWidth(), height: viewHeight() } } : aimed;
     },

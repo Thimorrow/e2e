@@ -30,6 +30,7 @@ interface Settings {
   readonly step: EngineStepFactory;
   readonly onDisconnect: (handler: () => void) => () => void;
   readonly waiters: NetworkWaiters;
+  readonly persistent?: boolean;
 }
 
 type RouteArgs = Parameters<BrowserMembers['route']>;
@@ -747,7 +748,7 @@ export class CdpNetworkManager {
     );
     try {
       const setup = [this.configure(session, state)];
-      if (type !== 'worker') setup.push(this.emulate(session));
+      if (type !== 'worker' && (this.offline || this.settings.persistent === true)) setup.push(this.emulate(session));
       else if (this.offline) setup.push(this.emulate(session).catch(() => undefined));
       if (type === 'page' && this.headers !== undefined) setup.push(this.blockRegistration(session, state));
       await Promise.all(setup);
@@ -775,6 +776,19 @@ export class CdpNetworkManager {
       state.fetchFixed = true;
     }
     await session.send('Runtime.runIfWaitingForDebugger');
+  }
+
+  abandonSession(session: Session): void {
+    const state = this.sessions.get(session);
+    if (!state) return;
+    this.sessions.delete(session);
+    for (const remove of state.off) remove();
+    for (const request of state.requests.values()) request.finish?.('session detached');
+    state.requests.clear();
+    state.paused.clear();
+    state.redirects.clear();
+    state.authAttempts.clear();
+    state.fetchIds.clear();
   }
 
   async detachSession(session: Session): Promise<void> {

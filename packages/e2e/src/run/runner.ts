@@ -862,7 +862,8 @@ export async function run(options: RunOptions = {}): Promise<RunOutcome> {
     }
 
     const workerConfigPath = options.rawConfig === undefined && options.tests === undefined ? config.configPath : undefined;
-    if (workerConfigPath !== undefined) standby = StandbyWorker.start(config.projectRoot, env);
+    const standbyCount = options.files?.length === 1 ? 1 : config.workers;
+    if (workerConfigPath !== undefined) standby = StandbyWorker.start(config.projectRoot, env, standbyCount);
 
     const setupStep = async <T>(step: SetupStep, work: () => Promise<T>, outcomeOf: (result: T) => SetupOutcome | undefined = () => undefined): Promise<T> => {
       emit({ type: 'setup', step, state: 'started' });
@@ -956,6 +957,7 @@ export async function run(options: RunOptions = {}): Promise<RunOutcome> {
     const inProcess = workerConfigPath === undefined;
     const runWorkers = inProcess ? 1 : config.workers;
     let plans = buildWorkPlans(selection, collection, config.projectRoot, runWorkers, options.tests?.file);
+    standby?.trim(plannedWorkers(plans, runWorkers));
     const previous = runWorkers > 1 ? await loadTimings(timingsPath(config), outputLayout(config.output).report) : undefined;
     const order: WorkOrder = {
       relevanceOf: (testId) => relevance.get(testId) ?? 0,
@@ -1027,6 +1029,7 @@ export async function run(options: RunOptions = {}): Promise<RunOutcome> {
       services = started ?? NO_SERVICES;
       if (signal.aborted || !prepared) return;
       plans = orderWorkPlans(prepared, order);
+      standby?.trim(plannedWorkers(plans, runWorkers));
     }
 
     const targetViews = targetServiceViews(config, starting, services);
@@ -1257,6 +1260,10 @@ function skippedFileReason(file: string, tests: InMemoryTests | undefined, inclu
   if (tests !== undefined) return 'collected only for its setup tests';
   if (includedFiles?.has(file) === false) return 'which selection.include left out';
   return 'which no positional selected';
+}
+
+function plannedWorkers(plans: readonly TargetWorkPlan[], runWorkers: number): number {
+  return Math.min(runWorkers, plans.reduce((sum, plan) => sum + Math.min(Math.max(plan.setupUnits.length, plan.fileUnits.length), plan.workers ?? runWorkers), 0));
 }
 
 async function provisionEngines(
